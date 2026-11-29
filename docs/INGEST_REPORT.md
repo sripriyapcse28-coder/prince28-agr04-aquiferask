@@ -1,6 +1,6 @@
 # AquiferAsk Ingestion Report
 
-- Generated: 2026-11-28T15:34:37+05:30
+- Generated: 2026-11-29T15:03:00+05:30
 - Documents: 40
 - Pages: 728
 - Extracted text characters: 1,309,702
