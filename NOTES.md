@@ -618,8 +618,14 @@ All three metadata filter tests returned the expected matching records.
 - I learnt how to check document, page and dead-letter counts from PostgreSQL.
 - I learnt how to generate an ingestion report using Python and SQLAlchemy.
 
-## Tests not yet verified
+## Verification status
 
-- Kill and recovery test: Not completed.
+- Kill and recovery test: **PASSED**.
+- Test setup: 20 ingestion items from 10 unique CGWB district PDFs.
+- Worker was force-killed while processing an item.
+- After restart, the worker detected and requeued 1 unfinished item.
+- The recovered item was processed successfully.
+- Final database status: 10 done, 10 skipped, 0 queued, 0 running, 0 failed.
+- Duplicate documents were correctly skipped.
 - Render live ingestion test: Not verified.
 - Unauthorized request test: Not verified.
