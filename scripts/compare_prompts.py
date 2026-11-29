@@ -14,8 +14,8 @@ DATASET = Path("eval/prompt_testset.jsonl")
 CACHE_DIR = Path("eval/cache")
 NOTES = Path("NOTES.md")
 
-START_MARKER = "<!-- PROMPT_COMPARISON_START -->"
-END_MARKER = "<!-- PROMPT_COMPARISON_END -->"
+START_MARKER = "<!-- prompts:start -->"
+END_MARKER = "<!-- prompts:end -->"
 
 RATE_LIMIT_SECONDS = 5
 
