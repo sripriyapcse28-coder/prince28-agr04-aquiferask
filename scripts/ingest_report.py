@@ -46,6 +46,7 @@ async def main() -> None:
         estimated_tokens = (characters + 3) // 4
 
         lines = [
+            "<!-- generated:start -->",
             "# AquiferAsk Ingestion Report",
             "",
             f"- Generated: {datetime.now().astimezone().isoformat(timespec='seconds')}",
@@ -82,6 +83,8 @@ async def main() -> None:
                 "",
                 "Token count is an estimate based on extracted text characters "
                 "divided by 4, not an exact tokenizer count.",
+                "",
+                "<!-- generated:end -->",
                 "",
             ]
         )
