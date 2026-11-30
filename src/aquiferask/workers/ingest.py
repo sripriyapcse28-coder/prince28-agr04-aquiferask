@@ -1,4 +1,4 @@
-"""ARQ worker functions for downloading, parsing, and extracting documents."""
+"""ARQ worker functions for downloading, parsing, extracting, and chunking documents."""
 
 import asyncio
 import hashlib
@@ -11,7 +11,9 @@ import httpx
 from arq import Retry
 from sqlalchemy import select
 
+from aquiferask.db.chunks import ChunkRepository
 from aquiferask.db.models import Document, IngestItem
+from aquiferask.ingest.chunk import chunk_pages
 from aquiferask.ingest.fetch import HostGate, Robots, make_client
 from aquiferask.ingest.parse import ParseError, parse_file
 from aquiferask.ingest.store import document_id, save_document, save_failure
@@ -179,6 +181,7 @@ async def process(ctx: dict, item: IngestItem) -> tuple[str, int]:
     """Process one item without holding a database connection during slow work."""
     record = dict(item.record)
     sessionmaker = ctx["sessionmaker"]
+    settings = ctx["settings"]
 
     with tempfile.TemporaryDirectory() as folder:
         path = await get_file(record, Path(folder), ctx["http"])
@@ -188,13 +191,7 @@ async def process(ctx: dict, item: IngestItem) -> tuple[str, int]:
         # Check the database, then close the session before lengthy PDF parsing.
         async with sessionmaker() as session:
             document = await session.scalar(select(Document).where(Document.external_id == doc_id))
-
-            if document is not None:
-                title = document.title
-                metadata = dict(document.metadata_ or {})
-            else:
-                title = ""
-                metadata = {}
+            metadata = dict(document.metadata_ or {}) if document is not None else {}
 
         status = "skipped"
 
@@ -216,7 +213,6 @@ async def process(ctx: dict, item: IngestItem) -> tuple[str, int]:
                 if document is None:
                     raise RuntimeError("Document was not found after saving")
 
-                title = document.title
                 metadata = dict(document.metadata_ or {})
 
             status = "done"
@@ -224,6 +220,10 @@ async def process(ctx: dict, item: IngestItem) -> tuple[str, int]:
     pages = int(metadata.get("pages", 0))
     task = ctx.get("extract")
     note = metadata.get("extract") or {}
+
+    extraction_succeeded = False
+    extraction_problem = None
+    extraction_retry_error = None
 
     if task and (note.get("prompt") != task["version"] or "error" in note):
         await ctx["pace"].wait()
@@ -240,30 +240,72 @@ async def process(ctx: dict, item: IngestItem) -> tuple[str, int]:
             await session.commit()
 
         if not text.strip():
-            raise Permanent("extract: document has no parsed page text")
+            extraction_problem = "extract: document has no parsed page text"
+        else:
+            try:
+                result = await extract(
+                    ctx["gateway"],
+                    task["schema"],
+                    task["prompt"],
+                    task["version"],
+                    title,
+                    text,
+                )
 
-        result = await extract(
-            ctx["gateway"],
-            task["schema"],
-            task["prompt"],
-            task["version"],
-            title,
-            text,
-        )
+                async with sessionmaker() as session:
+                    document = await session.scalar(
+                        select(Document).where(Document.external_id == doc_id)
+                    )
 
-        async with sessionmaker() as session:
-            document = await session.scalar(select(Document).where(Document.external_id == doc_id))
+                    if document is None:
+                        raise RuntimeError("Document disappeared before extraction save")
 
-            if document is None:
-                raise RuntimeError("Document disappeared before extraction save")
+                    await save(session, document, result, task["version"])
 
-            await save(session, document, result, task["version"])
+                if result.record is None:
+                    errors = result.errors or ["Extraction failed"]
+                    extraction_problem = f"extract: {errors[-1][:200]}"
+                else:
+                    extraction_succeeded = True
+                    status = "done"
 
-        if result.record is None:
-            errors = result.errors or ["Extraction failed"]
-            raise Permanent(f"extract: {errors[-1][:200]}")
+            except Exception as error:
+                # Preserve retry behavior, but still chunk the parsed document first.
+                extraction_retry_error = error
 
-        status = "done"
+    # Every parsed document gets chunks, even if extraction failed.
+    async with sessionmaker() as session:
+        document = await session.scalar(select(Document).where(Document.external_id == doc_id))
+
+        if document is None:
+            raise RuntimeError("Document disappeared before chunking")
+
+        chunks = ChunkRepository(session)
+        strategy = settings.chunk_strategy
+
+        if not await chunks.exists(document.id, strategy):
+            page_data = await chunks.pages(document.id)
+
+            pieces = chunk_pages(
+                page_data,
+                strategy,
+                settings.chunk_tokens,
+                settings.chunk_overlap,
+            )
+
+            await chunks.replace(document, strategy, pieces)
+
+        elif extraction_succeeded:
+            # Existing chunks need the newly extracted document metadata.
+            await chunks.refresh_metadata(document)
+
+    # Do not mark a document permanently failed until its chunks are saved.
+    if extraction_problem:
+        raise Permanent(extraction_problem)
+
+    # Temporary LLM/network errors still follow the worker's retry policy.
+    if extraction_retry_error:
+        raise extraction_retry_error
 
     return status, pages
 

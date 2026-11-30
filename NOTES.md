@@ -679,3 +679,60 @@ Configured target size: **400 tokens**
 
 _Parent chunks are counted separately and excluded from the chunk-size statistics._
 <!-- chunks:end -->
+
+### D11 · My decision
+
+#### 1. Five structure chunk spot checks
+
+| Chunk ID | Document / Page | Tokens | Makes sense alone? | Problem |
+|---|---|---:|---|---|
+| 1186 | REPORT ON / 89 | 367 | Partially | Table rows intact, but generic column names need explanation |
+| 1187 | REPORT ON / 89 | 362 | Partially | Table rows intact, but column meanings are unclear |
+| 1214 | REPORT ON / 91 | 393 | Partially | Table is mostly complete, but needs column definitions |
+| 1301 | REPORT ON / 100 | 13 | No | Tiny fragment containing only a heading and numbers |
+| 1407 | REPORT ON / 105 | 947 | Partially | Oversized table with malformed/repeated columns |
+
+#### 2. Five fixed chunk spot checks
+
+| Chunk ID | Document / Page | Tokens | Makes sense alone? | Problem |
+|---|---|---:|---|---|
+| 1989 | DISTRICT GROUND WATER BROCHURE / 5 | 394 | Partially | Mixed content and a table cut off at the end |
+| 2099 | REPORT ON / 16 | 399 | No | Starts mid-paragraph and ends mid-sentence |
+| 2403 | REPORT ON / 95 | 358 | No | Starts and ends in the middle of table rows |
+| 2412 | REPORT ON / 96 | 336 | Partially | Fragmented table header |
+| 2472 | REPORT ON / 117 | 378 | No | Starts and ends in the middle of table rows |
+
+#### 3. Answer-key question 1
+
+Question: What is the groundwater category of Kamuthi block in the latest assessment?
+
+- Source: REPORT ON, page 87.
+- Kamuthi East FIRKA: Safe.
+- Kamuthi West FIRKA: Safe.
+- Fixed chunks: 2314 and 2315.
+- Structure chunks: 804 and 1162.
+- Answer: Both Kamuthi East and Kamuthi West are classified as Safe in the assessment table.
+
+Note: The source lists these as separate FIRKA records.
+
+#### 4. My strategy decision
+
+I choose **structure** as my primary chunking strategy.
+
+Reason:
+- Fixed has a median of 397 tokens and no chunks above the 400-token target.
+- Structure has a median of 288 tokens and preserves more meaningful table and section boundaries.
+- My fixed spot checks frequently started or ended in the middle of sentences or table rows.
+- Structure has some tiny and oversized chunks, but its content is generally more useful for retrieval and answering questions.
+
+#### 5. My chunk size decision
+
+I choose **400 tokens** as the target chunk size because it provides a reasonable balance between context and retrieval precision. The structure strategy can produce larger chunks for tables and smaller chunks for short sections.
+
+#### 6. One problem and how I fixed it
+
+The chunk statistics script initially failed on Windows with a UnicodeEncodeError because the terminal used CP1252 encoding. I fixed it by setting:
+
+`$env:PYTHONIOENCODING = "utf-8"`
+
+The script then ran successfully.
