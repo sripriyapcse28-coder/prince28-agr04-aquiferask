@@ -59,6 +59,14 @@ class Settings(BaseSettings):
     chunk_tokens: int = 400
     chunk_overlap: int = 60
 
+    # Embeddings (Day 12). The Gemini key is used unless EMBED_API_KEY is set.
+    embed_model: str = "gemini-embedding-001"
+    embed_dims: int = 768
+    embed_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai"
+    embed_api_key: str = ""
+    embed_batch: int = 16
+    embed_tpm: int = 25000
+
     @field_validator("database_url")
     @classmethod
     def _asyncpg(cls, value: str) -> str:
