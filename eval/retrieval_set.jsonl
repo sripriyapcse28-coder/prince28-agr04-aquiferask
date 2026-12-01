@@ -1,0 +1,10 @@
+﻿{"q":"What is the groundwater category of Kamuthi block in the latest assessment?","expect":[{"doc":"REPORT ON","page":87}]}
+{"q":"What does 'stage of groundwater extraction' mean?","expect":[{"doc":"REPORT ON","page":75}]}
+{"q":"Which recharge structures does CGWB suggest for hard-rock areas?","expect":[{"doc":"Ramanathapuram","page":20},{"doc":"Master Plan for Artificial Recharge","page":19}]}
+{"q":"Our area is facing over-exploitation. How has groundwater extraction changed over the last assessments, and what recharge structures can we build?","expect":[{"doc":"REPORT ON","page":75},{"doc":"REPORT ON","page":98},{"doc":"Master Plan for Artificial Recharge","page":126}]}
+{"q":"Is groundwater availability better in Ramanathapuram or Coimbatore? Can you compare their extraction levels?","expect":[{"doc":"REPORT ON","page":98}]}
+{"q":"How deep is the water table in my well today?","expect":[]}
+{"q":"How much groundwater is left for future use in my block?","expect":[{"doc":"REPORT ON","page":87}]}
+{"q":"Which areas in Ramanathapuram district have groundwater quality problems?","expect":[{"doc":"REPORT ON","page":100}]}
+{"q":"How much rainwater can we recharge in Ramanathapuram district, and how many structures are recommended?","expect":[{"doc":"Master Plan for Artificial Recharge","page":127},{"doc":"Master Plan for Artificial Recharge","page":129}]}
+{"q":"Our area has hard-rock soil. Should we build check dams, percolation ponds or recharge wells?","expect":[{"doc":"Ramanathapuram","page":20},{"doc":"Master Plan for Artificial Recharge","page":19}]}
