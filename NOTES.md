@@ -742,10 +742,10 @@ The script then ran successfully.
 <!-- embeddings:start -->
 | Model @ size | Hit@5 | MRR | Vectors | MB | ms per question | Best score: answerable (median) | unanswerable (max) |
 |---|---|---|---|---|---|---|---|
-| local:BAAI/bge-base-en-v1.5 @ 768 | 22% | 0.17 | 1,253 | 3.8 | 65 | 0.73 | 0.69 |
-| local:BAAI/bge-small-en-v1.5 @ 384 | 11% | 0.07 | 1,253 | 1.9 | 25 | 0.78 | 0.72 |
+| local:BAAI/bge-base-en-v1.5 @ 768 | 22% | 0.17 | 1,253 | 3.8 | 50 | 0.73 | 0.69 |
+| local:BAAI/bge-small-en-v1.5 @ 384 | 11% | 0.07 | 1,253 | 1.9 | 12 | 0.78 | 0.72 |
 
-Rank of the first right chunk for every question (- = not in the top 20):
+Rank of the first right chunk for every answerable question (- = not in the top 20):
 
 | # | Question | local:BAAI/bge-base-en-v1.5 @ 768 | local:BAAI/bge-small-en-v1.5 @ 384 |
 |---|---|---|---|
@@ -767,3 +767,36 @@ but the base model retrieved more relevant chunks.
 
 The comparison script initially failed with KeyError: 'hit'.
 I fixed it by reading the correct hit@k metric returned by summarise().
+
+### 7. Embedding run and cache verification
+
+The BGE Base 768 corpus contained 1,189 chunk texts. On the verification runs, all 1,189 were already cached, with zero missing.
+
+- Trial run with `--limit 32`: embedded 0, requests 0.
+- First full verification run: embedded 0, requests 0.
+- Second full verification run: embedded 0, requests 0.
+
+These runs confirm cache reuse and idempotent reruns. The original first-time embedding run statistics were not retained, so I cannot report its embedding count, token count, or elapsed time.
+
+### 8. Retrieval observations
+
+The retrieval set contains 9 answerable questions and 1 unanswerable question.
+
+Both models failed to retrieve a correct chunk in the top 20 for five answerable questions:
+- Kamuthi block groundwater category.
+- Recharge structures for hard-rock areas.
+- Ramanathapuram versus Coimbatore comparison.
+- Rainwater recharge quantity and recommended structures.
+- Choosing suitable structures for hard-rock areas.
+
+The unanswerable question asks for today's water-table depth in the user's individual well. The retrieval set has no expected source documents for this question.
+
+BGE Base's median best score across answerable questions was 0.73, while its maximum score for the unanswerable question was 0.69. BGE Small's corresponding scores were 0.78 and 0.72. These scores are useful for evaluating retrieval behaviour, but they are not by themselves a calibrated confidence threshold.
+
+The comparison script does not calculate the minimum answerable-question score, so that value is not reported.
+
+### 9. Gemini comparison limitation
+
+The planned Gemini model comparisons could not be completed. The Gemini API returned HTTP 403 because billing was not enabled for the Google project. No Gemini comparison results are claimed.
+
+The selected deployment model remains `local:BAAI/bge-base-en-v1.5` with 768 dimensions.

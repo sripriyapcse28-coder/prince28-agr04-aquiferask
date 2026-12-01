@@ -141,7 +141,7 @@ def report(results, cases, k):
 
     lines += [
         "",
-        "Rank of the first right chunk for every question (- = not in the top 20):",
+        "Rank of the first right chunk for every answerable question (- = not in the top 20):",
         "",
     ]
 
