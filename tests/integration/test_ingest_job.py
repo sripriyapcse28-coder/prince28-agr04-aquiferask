@@ -1,4 +1,4 @@
-"""The ingest job against a real Postgres: done, skipped, failed, retried, never lost or doubled."""
+"""The ingest job against real Postgres: done, skipped, failed, retried, never lost or doubled."""
 
 from typing import Literal
 
@@ -9,8 +9,16 @@ from sqlalchemy import func, select
 
 from aquiferask.config import Settings
 from aquiferask.db.ingest_jobs import IngestRepository
-from aquiferask.db.models import Chunk, Document, IngestItem, IngestJob, ParseFailure
+from aquiferask.db.models import (
+    Chunk,
+    Document,
+    EmbeddingCache,
+    IngestItem,
+    IngestJob,
+    ParseFailure,
+)
 from aquiferask.db.session import make_engine, make_sessionmaker
+from aquiferask.ingest.embed import EmbeddingError, FakeEmbedder
 from aquiferask.llm.gateway import FakeLLM, LLMError, LLMGateway
 from aquiferask.workers.ingest import Pace, ingest_document
 
@@ -28,7 +36,7 @@ async def no_sleep(seconds: float) -> None:
 
 @pytest.fixture
 async def world(database_url, tmp_path):
-    """A clean database, three files on disk, and everything a job finds in its ctx."""
+    """A clean database, test files, and everything a job finds in its ctx."""
     settings = Settings(app_env="ci", database_url=database_url, _env_file=None)
     engine = make_engine(settings)
     sessionmaker = make_sessionmaker(engine)
@@ -101,10 +109,7 @@ async def test_a_document_is_ingested_once_however_often_its_job_runs(world):
     job_id, (first,) = await world["queue"](world["record"]("fees.md"))
     llm.script = [GOOD]
 
-    # Run the worker first.
     assert await ingest_document(ctx, first) == "done"
-
-    # The worker must create chunks for the parsed document.
     assert await world["count"](Chunk) > 0
 
     done = await world["item"](first)
@@ -120,7 +125,8 @@ async def test_a_document_is_ingested_once_however_often_its_job_runs(world):
     _, (again,) = await world["queue"](world["record"]("fees.md"))
     assert await ingest_document(ctx, again) == "skipped"
 
-    assert await world["count"](Document) == 1 and llm.calls == 1
+    assert await world["count"](Document) == 1
+    assert llm.calls == 1
 
     async with ctx["sessionmaker"]() as session:
         document = await session.scalar(select(Document))
@@ -186,7 +192,6 @@ async def test_a_temporary_failure_is_retried_and_only_then_given_up(world):
     assert await ingest_document(ctx, item_id) == "failed"
     assert "gave up after 3 tries" in (await world["item"](item_id)).error
 
-    # Later the model is back.
     _, (later,) = await world["queue"](world["record"]("fees.md"))
     llm.script = [GOOD]
     ctx["gateway"] = LLMGateway([llm], sleep=no_sleep)
@@ -209,7 +214,9 @@ async def test_a_document_that_keeps_killing_the_worker_is_given_up(world):
     assert await world["count"](Document) == 0
 
 
-async def test_the_job_cuts_chunks_even_when_extraction_fails_and_updates_them_later(world):
+async def test_the_job_cuts_chunks_even_when_extraction_fails_and_updates_them_later(
+    world,
+):
     ctx, llm = world["ctx"], world["llm"]
 
     _, (first,) = await world["queue"](world["record"]("fees.md"))
@@ -232,3 +239,50 @@ async def test_the_job_cuts_chunks_even_when_extraction_fails_and_updates_them_l
     assert chunk.metadata_["kind"] == "circular"
     assert chunk.page_no == 1
     assert await world["count"](Chunk) == chunks
+
+
+async def test_the_job_embeds_new_chunks_once_and_retries_when_the_provider_is_busy(
+    world,
+):
+    ctx, llm = world["ctx"], world["llm"]
+    ctx["embedder"] = FakeEmbedder()
+
+    _, (first,) = await world["queue"](world["record"]("fees.md"))
+    llm.script = [GOOD]
+
+    assert await ingest_document(ctx, first) == "done"
+
+    async with ctx["sessionmaker"]() as session:
+        embedded_chunks = await session.scalar(
+            select(func.count())
+            .select_from(Chunk)
+            .join(EmbeddingCache, EmbeddingCache.sha256 == Chunk.sha256)
+            .where(
+                EmbeddingCache.model == ctx["embedder"].model,
+                EmbeddingCache.dims == ctx["embedder"].dims,
+            )
+        )
+
+    vectors = await world["count"](EmbeddingCache)
+    assert embedded_chunks == await world["count"](Chunk) >= 1
+
+    # Reprocessing the same document must use the embedding cache.
+    _, (again,) = await world["queue"](world["record"]("fees.md"))
+
+    assert await ingest_document(ctx, again) == "skipped"
+    assert ctx["embedder"].calls == 1
+    assert await world["count"](EmbeddingCache) == vectors
+
+    # A busy embedding provider should be retried, not permanently failed.
+    class Busy(FakeEmbedder):
+        async def embed(self, texts, *, query=False):
+            raise EmbeddingError("HTTP 429: quota", 429)
+
+    ctx["embedder"] = Busy(model="another-model")
+
+    _, (third,) = await world["queue"](world["record"]("fees.md"))
+
+    with pytest.raises(Retry):
+        await ingest_document(ctx, third)
+
+    assert (await world["item"](third)).status == "queued"

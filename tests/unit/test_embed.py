@@ -198,3 +198,36 @@ async def test_token_pace_waits_when_rate_limit_would_be_exceeded():
     await pace.wait(100)
 
     assert waits == pytest.approx([0.1])
+
+
+@pytest.mark.asyncio
+async def test_api_embedder_does_not_retry_non_retryable_error():
+    attempts = 0
+
+    def handler(request):
+        nonlocal attempts
+        attempts += 1
+        return httpx.Response(401, text="Invalid API key")
+
+    client = httpx.AsyncClient(
+        transport=httpx.MockTransport(handler),
+        base_url="https://test.example",
+    )
+
+    embedder = ApiEmbedder(
+        "https://test.example",
+        "test-key",
+        "test-model",
+        2,
+        client=client,
+    )
+
+    try:
+        with pytest.raises(EmbeddingError) as error:
+            await embedder.embed(["water"])
+
+        assert error.value.status == 401
+        assert attempts == 1
+        assert embedder.requests == 1
+    finally:
+        await embedder.aclose()

@@ -1,4 +1,4 @@
-"""ARQ worker functions for downloading, parsing, extracting, and chunking documents."""
+"""ARQ worker functions for downloading, parsing, extracting, chunking, and embedding documents."""
 
 import asyncio
 import hashlib
@@ -14,6 +14,7 @@ from sqlalchemy import select
 from aquiferask.db.chunks import ChunkRepository
 from aquiferask.db.models import Document, IngestItem
 from aquiferask.ingest.chunk import chunk_pages
+from aquiferask.ingest.embed import EmbeddingError, embed_chunks
 from aquiferask.ingest.fetch import HostGate, Robots, make_client
 from aquiferask.ingest.parse import ParseError, parse_file
 from aquiferask.ingest.store import document_id, save_document, save_failure
@@ -299,6 +300,27 @@ async def process(ctx: dict, item: IngestItem) -> tuple[str, int]:
             # Existing chunks need the newly extracted document metadata.
             await chunks.refresh_metadata(document)
 
+        # Embed any new chunk texts for this document.
+        embedder = ctx.get("embedder")
+
+        if embedder:
+            try:
+                made = await embed_chunks(
+                    session,
+                    embedder,
+                    strategy,
+                    batch=settings.embed_batch,
+                    pace=ctx.get("embed_pace"),
+                    document_id=document.id,
+                )
+            except EmbeddingError as error:
+                if error.status in (400, 401, 403, 404):
+                    raise Permanent(f"embed: {error}") from error
+                raise
+
+            if made["embedded"]:
+                status = "done"
+
     # Do not mark a document permanently failed until its chunks are saved.
     if extraction_problem:
         raise Permanent(extraction_problem)
@@ -357,6 +379,25 @@ async def ingest_document(ctx: dict, item_id: int) -> str:
                 await session.commit()
 
         return "failed"
+
+    except EmbeddingError as error:
+        async with sessionmaker() as session:
+            item = await session.get(IngestItem, item_id)
+
+            if item is not None:
+                if item.attempts >= 3:
+                    item.status = "failed"
+                    item.error = f"gave up after 3 tries: {error}"[:4000]
+                else:
+                    item.status = "queued"
+                    item.error = f"{type(error).__name__}: {error}"[:4000]
+
+                await session.commit()
+
+                if item.status == "failed":
+                    return "failed"
+
+        raise Retry(defer=30) from error
 
     except LLMUnavailable as error:
         async with sessionmaker() as session:

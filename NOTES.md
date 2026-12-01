@@ -736,3 +736,34 @@ The chunk statistics script initially failed on Windows with a UnicodeEncodeErro
 `$env:PYTHONIOENCODING = "utf-8"`
 
 The script then ran successfully.
+
+## D12 · Embedding models compared
+
+<!-- embeddings:start -->
+| Model @ size | Hit@5 | MRR | Vectors | MB | ms per question | Best score: answerable (median) | unanswerable (max) |
+|---|---|---|---|---|---|---|---|
+| local:BAAI/bge-base-en-v1.5 @ 768 | 22% | 0.17 | 1,253 | 3.8 | 65 | 0.73 | 0.69 |
+| local:BAAI/bge-small-en-v1.5 @ 384 | 11% | 0.07 | 1,253 | 1.9 | 25 | 0.78 | 0.72 |
+
+Rank of the first right chunk for every question (- = not in the top 20):
+
+| # | Question | local:BAAI/bge-base-en-v1.5 @ 768 | local:BAAI/bge-small-en-v1.5 @ 384 |
+|---|---|---|---|
+| 1 | What is the groundwater category of Kamuthi block in the latest assess | - | - |
+| 2 | What does 'stage of groundwater extraction' mean? | 1 | 2 |
+| 3 | Which recharge structures does CGWB suggest for hard-rock areas? | - | - |
+| 4 | Our area is facing over-exploitation. How has groundwater extraction c | 6 | 15 |
+| 5 | Is groundwater availability better in Ramanathapuram or Coimbatore? Ca | - | - |
+| 6 | How much groundwater is left for future use in my block? | - | - |
+| 7 | Which areas in Ramanathapuram district have groundwater quality proble | 3 | 13 |
+| 8 | How much rainwater can we recharge in Ramanathapuram district, and how | - | - |
+| 9 | Our area has hard-rock soil. Should we build check dams, percolation p | - | - |
+<!-- embeddings:end -->
+
+I chose local:BAAI/bge-base-en-v1.5 at 768 dimensions because it achieved
+22% Hit@5 and 0.17 MRR, compared with 11% Hit@5 and 0.07 MRR
+for the small model. The small model was faster and used less storage,
+but the base model retrieved more relevant chunks.
+
+The comparison script initially failed with KeyError: 'hit'.
+I fixed it by reading the correct hit@k metric returned by summarise().
